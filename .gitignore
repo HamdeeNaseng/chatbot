@@ -1,0 +1,5 @@
+.env
+.venv
+3_crew
+*.md
+**/__pycache__

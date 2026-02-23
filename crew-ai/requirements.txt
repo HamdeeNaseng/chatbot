@@ -1,0 +1,6 @@
+crewai>=0.80.0
+crewai-tools>=0.17.0
+langchain-openai>=0.2.0
+kafka-python-ng>=2.2.2
+redis>=5.2.0
+python-dotenv>=1.0.1

@@ -1,0 +1,147 @@
+services:
+
+  # -------------------------
+  # REDIS (Cache + Session)
+  # -------------------------
+  redis:
+    image: redis:7-alpine
+    # container_name: redis
+    restart: always
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    networks:
+      - chatbot-network
+
+  # -------------------------
+  # ZOOKEEPER (Kafka Required)
+  # -------------------------
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    # container_name: zookeeper
+    restart: always
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+    ports:
+      - "2181:2181"
+    networks:
+      - chatbot-network
+
+  # -------------------------
+  # KAFKA
+  # -------------------------
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    # container_name: kafka
+    restart: always
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    networks:
+      - chatbot-network
+
+  # -------------------------
+  # POSTGRESQL
+  # -------------------------
+  postgres:
+    image: postgres:15
+    # container_name: postgres
+    restart: always
+    environment:
+      POSTGRES_USER: aiuser
+      POSTGRES_PASSWORD: aipassword
+      POSTGRES_DB: aidb
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - chatbot-network
+
+  # -------------------------
+  # QDRANT (Vector DB)
+  # -------------------------
+  qdrant:
+    image: qdrant/qdrant:latest
+    # container_name: qdrant
+    restart: always
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - chatbot-network
+
+  # -------------------------
+  # MCP SERVER (FastAPI)
+  # -------------------------
+  mcp-server:
+    build:
+      context: ./mcp-server
+      dockerfile: Dockerfile
+    # container_name: mcp-server
+    restart: always
+    depends_on:
+      - redis
+      - kafka
+      - postgres
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_MODEL=${OPENAI_MODEL}
+    networks:
+      - chatbot-network
+
+  # -------------------------
+  # CREWAI WORKER
+  # -------------------------
+  crewai-worker:
+    build:
+      context: ./crew-ai
+      dockerfile: Dockerfile
+    # container_name: crewai-worker
+    restart: always
+    depends_on:
+      - redis
+      - kafka
+      - mcp-server
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_MODEL=${OPENAI_MODEL}
+    networks:
+      - chatbot-network
+
+  # -------------------------
+  # NGINX (API Gateway)
+  # -------------------------
+  nginx:
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+    # container_name: nginx
+    restart: always
+    depends_on:
+      - mcp-server
+    ports:
+      - "80:80"
+    networks:
+      - chatbot-network
+
+volumes:
+  redis_data:
+  postgres_data:
+  qdrant_data:
+
+networks:
+  chatbot-network:
+    driver: bridge
